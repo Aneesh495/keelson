@@ -4,6 +4,7 @@ LDFLAGS ?= -L/opt/homebrew/lib -L/usr/local/lib -lwren
 WREN_CLI ?= wren_cli
 
 SRC_C = $(wildcard src/c/*.c)
+HDR_C = $(wildcard src/c/include/*.h)
 OBJ_C = $(SRC_C:.c=.o)
 BIN = bin/keelson
 
@@ -13,7 +14,7 @@ all: build
 
 build: $(BIN)
 
-$(BIN): $(SRC_C)
+$(BIN): $(SRC_C) $(HDR_C)
 	@mkdir -p bin data/wal data/test_wal
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC_C) $(LDFLAGS)
 
