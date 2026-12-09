@@ -63,11 +63,13 @@ class KeelsonClient:
                     return json.loads(raw_body)
                 return raw_body
         except urllib.error.HTTPError as err:
-            err_body = err.read().decode("utf-8")
-            parsed_err = {}
+            with err:
+                err_body = err.read().decode("utf-8", errors="replace")
             try:
                 parsed_err = json.loads(err_body)
-            except Exception:
+            except ValueError:
+                parsed_err = None
+            if not isinstance(parsed_err, dict):
                 parsed_err = {"raw": err_body}
 
             if err.code == 404:
