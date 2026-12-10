@@ -21,9 +21,9 @@ $(BIN): $(SRC_C) $(HDR_C)
 lint:
 	@./tools/lint_em_dashes.sh
 
-test: build lint test-wren test-python
+test: lint test-wren test-python
 
-test-wren:
+test-wren: build
 	@mkdir -p data/wal data/test_wal
 	@echo "Running Wren test suite via native host..."
 	@./$(BIN) test
