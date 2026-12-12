@@ -124,6 +124,14 @@ const MOCK_WORKFLOWS = [
 
 let selectedWorkflow = MOCK_WORKFLOWS[0];
 let activeFilter = "all";
+let replayTimer = null;
+
+function stopReplay() {
+  if (replayTimer !== null) {
+    clearInterval(replayTimer);
+    replayTimer = null;
+  }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   renderSidebar();
@@ -249,6 +257,7 @@ function renderJournal(events) {
 }
 
 function updateReplayControls(events) {
+  stopReplay();
   const slider = document.getElementById("replay-slider");
   const stepVal = document.getElementById("replay-step-val");
 
@@ -306,12 +315,14 @@ function setupEventListeners() {
   // Replay slider
   const slider = document.getElementById("replay-slider");
   slider.addEventListener("input", (e) => {
+    stopReplay();
     const val = parseInt(e.target.value);
     document.getElementById("replay-step-val").innerText = val;
     updateReplayState(val);
   });
 
   document.getElementById("btn-step-back").addEventListener("click", () => {
+    stopReplay();
     let val = parseInt(slider.value);
     if (val > 1) {
       val--;
@@ -322,6 +333,7 @@ function setupEventListeners() {
   });
 
   document.getElementById("btn-step-next").addEventListener("click", () => {
+    stopReplay();
     let val = parseInt(slider.value);
     if (val < selectedWorkflow.events.length) {
       val++;
@@ -332,20 +344,20 @@ function setupEventListeners() {
   });
 
   document.getElementById("btn-replay-run").addEventListener("click", () => {
+    stopReplay();
     slider.value = 1;
     document.getElementById("replay-step-val").innerText = 1;
     updateReplayState(1);
 
     let curr = 1;
-    const interval = setInterval(() => {
-      if (curr >= selectedWorkflow.events.length) {
-        clearInterval(interval);
-      } else {
-        curr++;
-        slider.value = curr;
-        document.getElementById("replay-step-val").innerText = curr;
-        updateReplayState(curr);
-      }
+    const eventCount = selectedWorkflow.events.length;
+    if (curr >= eventCount) return;
+    replayTimer = setInterval(() => {
+      curr++;
+      slider.value = curr;
+      document.getElementById("replay-step-val").innerText = curr;
+      updateReplayState(curr);
+      if (curr >= eventCount) stopReplay();
     }, 250);
   });
 }
