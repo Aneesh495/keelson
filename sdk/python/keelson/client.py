@@ -157,8 +157,8 @@ class KeelsonClient:
         max_wait_seconds: float = 30.0,
     ) -> WorkflowInstance:
         """Block until workflow terminates (COMPLETED, FAILED, COMPENSATED, CANCELLED)."""
-        deadline = time.time() + max_wait_seconds
-        while time.time() < deadline:
+        deadline = time.monotonic() + max_wait_seconds
+        while time.monotonic() < deadline:
             wf = self.get_workflow(workflow_id)
             if wf.status in (
                 WorkflowStatus.COMPLETED,
@@ -167,6 +167,8 @@ class KeelsonClient:
                 WorkflowStatus.CANCELLED,
             ):
                 return wf
-            time.sleep(poll_interval)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(poll_interval, remaining))
 
         raise TimeoutError(f"Workflow '{workflow_id}' did not complete within {max_wait_seconds}s")
