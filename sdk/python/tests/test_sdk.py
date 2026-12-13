@@ -3,6 +3,7 @@ Unit tests for the Keelson Python SDK.
 """
 
 import unittest
+from unittest.mock import patch
 from keelson.exceptions import (
     KeelsonAPIError,
     KeelsonConnectionError,
@@ -136,6 +137,40 @@ class TestMockKeelsonClient(unittest.TestCase):
     def test_workflow_not_found_error(self):
         with self.assertRaises(WorkflowNotFoundError):
             self.client.get_workflow("non-existent-wf")
+
+    def test_wait_for_completion_does_not_sleep_past_deadline(self):
+        wf = self.client.start_workflow("pending")
+        clock = [0.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        with patch("keelson.client.time.monotonic", side_effect=lambda: clock[0]), \
+             patch("keelson.client.time.time", side_effect=lambda: clock[0]), \
+             patch("keelson.client.time.sleep", side_effect=sleep):
+            with self.assertRaisesRegex(TimeoutError, "did not complete"):
+                self.client.wait_for_completion(wf.workflow_id, poll_interval=0.25, max_wait_seconds=0.625)
+
+        self.assertEqual(sleeps, [0.25, 0.25, 0.125])
+
+    def test_wait_for_completion_ignores_wall_clock_jump(self):
+        wf = self.client.start_workflow("pending")
+        done = WorkflowInstance.from_dict({**wf.to_dict(), "status": "COMPLETED"})
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        def wall_clock():
+            return clock[0] + (1000 if clock[0] else 0)
+
+        with patch.object(self.client, "get_workflow", side_effect=[wf, done]), \
+             patch("keelson.client.time.monotonic", side_effect=lambda: clock[0]), \
+             patch("keelson.client.time.time", side_effect=wall_clock), \
+             patch("keelson.client.time.sleep", side_effect=sleep):
+            self.assertIs(self.client.wait_for_completion(wf.workflow_id, 0.25, 1.0), done)
 
     def test_fault_injection(self):
         self.client.inject_fault("start_workflow", KeelsonConnectionError("network partition"))
