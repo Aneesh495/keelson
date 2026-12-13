@@ -220,6 +220,11 @@ body {
 }
 
 .workflow-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
   padding: 10px 12px;
   background-color: var(--bg-primary);
   border: 1px solid var(--border-subtle);
@@ -232,6 +237,11 @@ body {
 .workflow-card:hover {
   border-color: var(--border-color);
   background-color: rgba(56, 189, 248, 0.03);
+}
+
+.workflow-card:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
 }
 
 .workflow-card.selected {
@@ -254,6 +264,7 @@ body {
 }
 
 .card-type {
+  display: block;
   font-size: 11px;
   color: var(--text-muted);
   margin-bottom: 4px;
