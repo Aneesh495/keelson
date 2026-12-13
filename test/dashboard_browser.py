@@ -37,10 +37,20 @@ document.addEventListener("DOMContentLoaded", () => {
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     tickReplay();
     const scrubbed = state().current_step === 3 && replayCallbacks.size === 0;
+    const cards = get("workflow-list").children;
+    const candidate = cards[0];
+    candidate.focus();
+    const focusable = candidate.tagName === "BUTTON" && candidate.tabIndex === 0 &&
+        document.activeElement === candidate && candidate.getAttribute("aria-pressed") === "false";
+    candidate.click();
+    const replacement = get("workflow-list").children[0];
+    const selected = state().workflow_id === "wf-ord-883921" &&
+        replacement.getAttribute("aria-pressed") === "true" &&
+        document.activeElement === replacement;
     const result = document.createElement("p");
     result.id = "replay-browser-result";
-    result.textContent = restarted && switched && scrubbed ? "Replay browser PASS" :
-        "Replay browser FAIL: " + [restarted, switched, scrubbed].join(",");
+    result.textContent = restarted && switched && scrubbed && focusable && selected ? "Replay browser PASS" :
+        "Replay browser FAIL: " + [restarted, switched, scrubbed, focusable, selected].join(",");
     document.body.prepend(result);
 });
 </script>"""
@@ -52,6 +62,10 @@ def main(browser):
         shutil.copytree(WEB, root / "site")
         index = root / "site" / "index.html"
         page = index.read_text(encoding="utf-8")
+        # Fonts do not affect this test and must not stall an offline run.
+        page = "\n".join(line for line in page.splitlines()
+                         if "https://fonts.googleapis.com" not in line
+                         and "https://fonts.gstatic.com" not in line) + "\n"
         if page.count(APP) != 1:
             raise SystemExit("Cannot identify the dashboard script")
         index.write_text(page.replace(APP, CLOCK + APP + CHECK), encoding="utf-8")
@@ -74,7 +88,7 @@ def main(browser):
             marker = next((line.strip() for line in result.stdout.splitlines()
                            if '<p id="replay-browser-result">' in line), "No browser replay result")
             raise SystemExit(marker)
-        print("Chromium replay: restart, workflow switch, and manual scrub verified")
+        print("Chromium replay: restart, switch, scrub, and keyboard-focus retention verified")
 
 
 if __name__ == "__main__":
