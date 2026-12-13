@@ -140,7 +140,7 @@ document.addEventListener("DOMContentLoaded", () => {
   loadPrometheusMetrics();
 });
 
-function renderSidebar() {
+function renderSidebar(focusedWorkflow = null) {
   const listEl = document.getElementById("workflow-list");
   const countEl = document.getElementById("workflow-count");
   const searchVal = document.getElementById("workflow-search").value.toLowerCase();
@@ -151,12 +151,17 @@ function renderSidebar() {
     return matchFilter && matchSearch;
   });
 
+  const previousScroll = listEl.scrollTop;
+  let nextFocus = null;
   countEl.innerText = filtered.length;
   listEl.innerHTML = "";
 
   filtered.forEach(w => {
-    const card = document.createElement("div");
-    card.className = `workflow-card ${w.id === selectedWorkflow.id ? 'selected' : ''}`;
+    const card = document.createElement("button");
+    const selected = w.id === selectedWorkflow.id;
+    card.type = "button";
+    card.setAttribute("aria-pressed", String(selected));
+    card.className = `workflow-card ${selected ? 'selected' : ''}`;
     
     let statusClass = "success";
     if (w.status === "RUNNING") statusClass = "running";
@@ -164,25 +169,29 @@ function renderSidebar() {
     if (w.status === "FAILED") statusClass = "failed";
 
     card.innerHTML = `
-      <div class="card-top">
+      <span class="card-top">
         <span class="card-id">${w.id}</span>
         <span class="status-badge ${statusClass}">${w.status}</span>
-      </div>
-      <div class="card-type">${w.type}</div>
-      <div class="card-bottom">
+      </span>
+      <span class="card-type">${w.type}</span>
+      <span class="card-bottom">
         <span>${w.duration}</span>
         <span>${w.eventsCount} events</span>
-      </div>
+      </span>
     `;
 
     card.addEventListener("click", () => {
+      const keepFocus = document.activeElement === card ? w.id : null;
       selectedWorkflow = w;
-      renderSidebar();
+      renderSidebar(keepFocus);
       renderWorkflowDetail();
     });
 
     listEl.appendChild(card);
+    if (w.id === focusedWorkflow) nextFocus = card;
   });
+  listEl.scrollTop = previousScroll;
+  if (nextFocus) nextFocus.focus({ preventScroll: true });
 }
 
 function renderWorkflowDetail() {
@@ -299,7 +308,7 @@ function setupEventListeners() {
   });
 
   // Search input
-  document.getElementById("workflow-search").addEventListener("input", renderSidebar);
+  document.getElementById("workflow-search").addEventListener("input", () => renderSidebar());
 
   // Tab switching
   document.querySelectorAll(".tab-btn").forEach(btn => {
