@@ -16,6 +16,7 @@ function dashboard() {
             this.classList = { add() {}, remove() {} };
         }
         set innerHTML(value) { this.children = []; }
+        setAttribute() {}
         addEventListener(name, fn) { this.handlers.set(name, fn); }
         appendChild(node) { this.children.push(node); }
         fire(name) { this.handlers.get(name)({ target: this }); }
