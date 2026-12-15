@@ -37,6 +37,8 @@ class KeelsonClient:
         path: str,
         body: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
+        *,
+        workflow_id: Optional[str] = None,
     ) -> Any:
         url = f"{self.endpoint}{path}"
         if params:
@@ -72,8 +74,8 @@ class KeelsonClient:
             if not isinstance(parsed_err, dict):
                 parsed_err = {"raw": err_body}
 
-            if err.code == 404:
-                raise WorkflowNotFoundError(path.split("/")[-1])
+            if err.code == 404 and workflow_id is not None:
+                raise WorkflowNotFoundError(workflow_id) from err
             raise KeelsonAPIError(err.code, parsed_err.get("error", err.reason), parsed_err)
         except urllib.error.URLError as err:
             raise KeelsonConnectionError(f"Could not connect to Keelson daemon at {self.endpoint}: {err.reason}")
@@ -112,7 +114,7 @@ class KeelsonClient:
 
     def get_workflow(self, workflow_id: str) -> WorkflowInstance:
         """Retrieve current status and metadata of a workflow instance."""
-        resp = self._request("GET", f"/api/v1/workflows/{workflow_id}")
+        resp = self._request("GET", f"/api/v1/workflows/{workflow_id}", workflow_id=workflow_id)
         return WorkflowInstance.from_dict(resp)
 
     def send_signal(self, workflow_id: str, channel: str, data: Any) -> bool:
@@ -122,12 +124,12 @@ class KeelsonClient:
             "data": data,
             "timestamp_ns": time.time_ns(),
         }
-        resp = self._request("POST", f"/api/v1/workflows/{workflow_id}/signals", body=payload)
+        resp = self._request("POST", f"/api/v1/workflows/{workflow_id}/signals", body=payload, workflow_id=workflow_id)
         return resp.get("status") == "accepted"
 
     def get_history(self, workflow_id: str) -> List[EventRecord]:
         """Fetch the immutable event sourcing journal for a workflow."""
-        resp = self._request("GET", f"/api/v1/workflows/{workflow_id}/events")
+        resp = self._request("GET", f"/api/v1/workflows/{workflow_id}/events", workflow_id=workflow_id)
         records = []
         for item in resp.get("events", []):
             records.append(EventRecord.from_dict(item))
@@ -140,7 +142,7 @@ class KeelsonClient:
             "args": args or {},
         }
         t0 = time.perf_counter()
-        resp = self._request("POST", f"/api/v1/workflows/{workflow_id}/queries", body=payload)
+        resp = self._request("POST", f"/api/v1/workflows/{workflow_id}/queries", body=payload, workflow_id=workflow_id)
         duration_ms = (time.perf_counter() - t0) * 1000.0
 
         return QueryResponse(
