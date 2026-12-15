@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Install dependencies
       run: |
@@ -28,14 +28,14 @@ jobs:
   dashboard-replay:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: node --test test/dashboard-replay.test.cjs
       - run: python3 test/dashboard_browser.py google-chrome
 
   python-sdk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exercise Python SDK error handling and workflow helpers
         working-directory: sdk/python
         run: python3 -m unittest discover -s tests
