@@ -40,3 +40,30 @@ class TestHttpErrors(unittest.TestCase):
                     self.assertEqual(caught.exception.message, "details")
                     self.assertEqual(caught.exception.payload["code"], "missing")
                 self.assertTrue(stream.closed)
+
+    def test_workflow_subresources_report_the_workflow_id_on_not_found(self):
+        client = KeelsonClient()
+        calls = (
+            lambda: client.get_history("wf42"),
+            lambda: client.send_signal("wf42", "ready", {}),
+            lambda: client.query("wf42", "step"),
+        )
+        for call in calls:
+            with self.subTest(call=call):
+                error = HTTPError("http://localhost/", 404, "Not Found", {}, BytesIO(b"{}"))
+                with patch("urllib.request.urlopen", side_effect=error):
+                    with self.assertRaises(WorkflowNotFoundError) as caught:
+                        call()
+                self.assertEqual(caught.exception.workflow_id, "wf42")
+
+    def test_non_workflow_404_remains_an_api_error(self):
+        client = KeelsonClient()
+        for call in (client.health, client.metrics, lambda: client.start_workflow("example")):
+            with self.subTest(call=call):
+                error = HTTPError("http://localhost/", 404, "Not Found", {}, BytesIO(b'{"error":"missing route"}'))
+                with patch("urllib.request.urlopen", side_effect=error):
+                    with self.assertRaises(KeelsonAPIError) as caught:
+                        call()
+                self.assertNotIsInstance(caught.exception, WorkflowNotFoundError)
+                self.assertEqual(caught.exception.status_code, 404)
+                self.assertEqual(caught.exception.message, "missing route")
