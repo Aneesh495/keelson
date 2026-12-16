@@ -39,5 +39,5 @@ jobs:
       - name: Exercise Python SDK error handling and workflow helpers
         working-directory: sdk/python
         run: python3 -m unittest discover -s tests
-    - name: Check the WAL inspector CLI
-      run: python3 test/test_wal_inspector.py
+      - name: Check the WAL inspector CLI
+        run: python3 test/test_wal_inspector.py
