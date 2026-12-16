@@ -43,7 +43,8 @@ def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -
             header_bytes = f.read(HEADER_SIZE)
             if len(header_bytes) < HEADER_SIZE:
                 if len(header_bytes) > 0:
-                    print(f"Warning: Incomplete trailing header at offset {offset} ({len(header_bytes)} bytes)")
+                    print(f"Warning: Incomplete trailing header at offset {offset} ({len(header_bytes)} bytes)", file=sys.stderr)
+                corrupt_count += 1
                 break
 
             record_index += 1
@@ -55,20 +56,20 @@ def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -
             flags = (ver_flags >> 8) & 0xFF
 
             if magic != WAL_MAGIC:
-                print(f"[OFFSET {offset:08x}] CORRUPTED: Invalid magic {magic:#010x} (expected {WAL_MAGIC:#010x})")
+                print(f"[OFFSET {offset:08x}] CORRUPTED: Invalid magic {magic:#010x} (expected {WAL_MAGIC:#010x})", file=sys.stderr)
                 corrupt_count += 1
                 break
 
             payload = f.read(payload_len)
             if len(payload) < payload_len:
-                print(f"[OFFSET {offset:08x}] TRUNCATED: Expected {payload_len} bytes, read {len(payload)}")
+                print(f"[OFFSET {offset:08x}] TRUNCATED: Expected {payload_len} bytes, read {len(payload)}", file=sys.stderr)
                 corrupt_count += 1
                 break
 
             actual_crc = zlib.crc32(payload) & 0xFFFFFFFF
             crc_ok = (actual_crc == expected_crc)
             if not crc_ok:
-                print(f"[OFFSET {offset:08x}] CRC MISMATCH: LSN {lsn}, expected {expected_crc:#010x}, got {actual_crc:#010x}")
+                print(f"[OFFSET {offset:08x}] CRC MISMATCH: LSN {lsn}, expected {expected_crc:#010x}, got {actual_crc:#010x}", file=sys.stderr)
                 corrupt_count += 1
                 break
 
