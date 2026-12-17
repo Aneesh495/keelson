@@ -19,6 +19,9 @@ HEADER_FORMAT = "<IIQQII"
 
 
 def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -> int:
+    if os.path.isdir(filepath):
+        print(f"Unable to read WAL '{filepath}': expected a file, not a directory", file=sys.stderr)
+        return 1
     if not os.path.exists(filepath):
         print(f"Error: WAL file not found at '{filepath}'", file=sys.stderr)
         return 1
