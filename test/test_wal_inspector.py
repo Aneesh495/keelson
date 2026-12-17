@@ -31,6 +31,18 @@ class InspectorTests(unittest.TestCase):
                     else:
                         self.assertEqual(result.stderr, "")
 
+    def test_directory_is_a_cli_error_not_a_traceback(self):
+        tool = Path(__file__).resolve().parents[1] / "tools" / "wal_inspector.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            for options in ([], ["--json"]):
+                with self.subTest(options=options):
+                    result = subprocess.run([sys.executable, str(tool), tmp, *options],
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("Unable to read WAL", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
 
 if __name__ == "__main__":
     unittest.main()
