@@ -4,6 +4,7 @@ Synchronous HTTP client for interacting with the Keelson execution engine daemon
 """
 
 import json
+import math
 import time
 import urllib.error
 import urllib.parse
@@ -159,6 +160,10 @@ class KeelsonClient:
         max_wait_seconds: float = 30.0,
     ) -> WorkflowInstance:
         """Block until workflow terminates (COMPLETED, FAILED, COMPENSATED, CANCELLED)."""
+        if not math.isfinite(poll_interval) or poll_interval < 0:
+            raise ValueError("poll_interval must be finite and non-negative")
+        if not math.isfinite(max_wait_seconds) or max_wait_seconds < 0:
+            raise ValueError("max_wait_seconds must be finite and non-negative")
         deadline = time.monotonic() + max_wait_seconds
         while time.monotonic() < deadline:
             wf = self.get_workflow(workflow_id)
