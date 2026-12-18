@@ -138,6 +138,21 @@ class TestMockKeelsonClient(unittest.TestCase):
         with self.assertRaises(WorkflowNotFoundError):
             self.client.get_workflow("non-existent-wf")
 
+
+    def test_wait_rejects_invalid_timing_before_fetching(self):
+        wf = self.client.start_workflow("pending")
+        done = WorkflowInstance.from_dict({**wf.to_dict(), "status": "COMPLETED"})
+        for interval, budget, setting in (
+            (-1, 1, "poll_interval"), (float("nan"), 1, "poll_interval"),
+            (float("inf"), 1, "poll_interval"), (0.5, float("nan"), "max_wait_seconds"),
+            (0.5, float("inf"), "max_wait_seconds"), (0.5, -1, "max_wait_seconds"),
+        ):
+            with self.subTest(interval=interval, budget=budget):
+                with patch.object(self.client, "get_workflow", return_value=done) as fetch:
+                    with self.assertRaisesRegex(ValueError, setting):
+                        self.client.wait_for_completion("pending", interval, budget)
+                    fetch.assert_not_called()
+
     def test_wait_for_completion_does_not_sleep_past_deadline(self):
         wf = self.client.start_workflow("pending")
         clock = [0.0]
