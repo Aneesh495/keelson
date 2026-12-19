@@ -62,7 +62,7 @@ class KeelsonClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as response:
                 content_type = response.headers.get("Content-Type", "")
                 raw_body = response.read().decode("utf-8")
-                if "application/json" in content_type:
+                if content_type.partition(";")[0].strip().lower() == "application/json":
                     return json.loads(raw_body)
                 return raw_body
         except urllib.error.HTTPError as err:
