@@ -31,6 +31,23 @@ class InspectorTests(unittest.TestCase):
                     else:
                         self.assertEqual(result.stderr, "")
 
+    def test_json_outputs_one_line_per_record_without_changing_numeric_spelling(self):
+        tool = Path(__file__).resolve().parents[1] / "tools" / "wal_inspector.py"
+        payloads = [b'{\n  "sample": 1.2300e-5,\r\n  "label": "a\\nb"\n}', b'{"sample": 2}']
+        with tempfile.TemporaryDirectory() as tmp:
+            wal = Path(tmp) / "records.wal"
+            wal.write_bytes(b"".join(
+                struct.pack("<IIQQII", 0x4B45454C, 1, lsn, 0, len(payload), zlib.crc32(payload)) + payload
+                for lsn, payload in enumerate(payloads, 1)
+            ))
+            result = subprocess.run([sys.executable, str(tool), str(wal), "--json"],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(result.stdout.splitlines()), 2)
+            self.assertIn("1.2300e-5", result.stdout)
+            self.assertEqual([json.loads(line) for line in result.stdout.splitlines()],
+                             [json.loads(payload) for payload in payloads])
+
     def test_directory_is_a_cli_error_not_a_traceback(self):
         tool = Path(__file__).resolve().parents[1] / "tools" / "wal_inspector.py"
         with tempfile.TemporaryDirectory() as tmp:
