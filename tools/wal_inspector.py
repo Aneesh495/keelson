@@ -7,6 +7,7 @@ with 32-byte headers and IEEE 802.3 CRC32 checksum verification.
 
 import argparse
 import datetime
+import json
 import os
 import struct
 import sys
@@ -83,7 +84,16 @@ def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -
             payload_str = payload.decode("utf-8", errors="replace")
 
             if json_only:
-                print(payload_str)
+                try:
+                    exact = payload.decode("utf-8")
+                    json.loads(exact)
+                except (UnicodeDecodeError, ValueError):
+                    print(f"[OFFSET {offset:08x}] Invalid JSON at LSN {lsn}", file=sys.stderr)
+                    corrupt_count += 1
+                    break
+                # JSON permits raw CR/LF only as whitespace, never inside a string.
+                # Keep existing numeric spellings and escaped newlines intact.
+                print(exact.replace("\r", " ").replace("\n", " "))
             else:
                 seq_warn = " [OUT OF ORDER]" if lsn != expected_lsn else ""
                 print(f"Record #{record_index:<4} | LSN: {lsn:<5}{seq_warn} | CRC: OK ({actual_crc:#010x}) | Len: {payload_len:<4} B | UTC: {dt_str}")
