@@ -147,11 +147,14 @@ class KeelsonClient:
 
     def get_history(self, workflow_id: str) -> List[EventRecord]:
         """Fetch the immutable event sourcing journal for a workflow."""
-        resp = self._request_object("GET", f"/api/v1/workflows/{workflow_id}/events", workflow_id=workflow_id)
-        records = []
-        for item in resp.get("events", []):
-            records.append(EventRecord.from_dict(item))
-        return records
+        path = f"/api/v1/workflows/{workflow_id}/events"
+        resp = self._request_object("GET", path, workflow_id=workflow_id)
+        events = resp.get("events")
+        if not isinstance(events, list) or any(not isinstance(item, dict) for item in events):
+            raise KeelsonConnectionError(
+                f"Invalid Keelson response for GET {path}: expected an events array of objects"
+            )
+        return [EventRecord.from_dict(item) for item in events]
 
     def query(self, workflow_id: str, query_type: str, args: Optional[Dict[str, Any]] = None) -> QueryResponse:
         """Execute a read-only query against workflow state without side effects."""
