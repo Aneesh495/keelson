@@ -79,7 +79,9 @@ class KeelsonClient:
                 raise WorkflowNotFoundError(workflow_id) from err
             raise KeelsonAPIError(err.code, parsed_err.get("error", err.reason), parsed_err)
         except urllib.error.URLError as err:
-            raise KeelsonConnectionError(f"Could not connect to Keelson daemon at {self.endpoint}: {err.reason}")
+            raise KeelsonConnectionError(f"Could not connect to Keelson daemon at {self.endpoint}: {err.reason}") from err
+        except TimeoutError as err:
+            raise KeelsonConnectionError(f"Keelson request timed out at {self.endpoint}: {err}") from err
 
     def _request_object(
         self,
