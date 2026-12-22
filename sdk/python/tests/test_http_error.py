@@ -6,10 +6,21 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from keelson.client import KeelsonClient
-from keelson.exceptions import KeelsonAPIError, WorkflowNotFoundError
+from keelson.exceptions import KeelsonAPIError, KeelsonConnectionError, WorkflowNotFoundError
 
 
 class TestHttpErrors(unittest.TestCase):
+    def test_read_timeout_uses_the_sdk_connection_error(self):
+        with patch("urllib.request.urlopen") as open_url:
+            response = open_url.return_value.__enter__.return_value
+            timeout = TimeoutError("read deadline expired")
+            response.read.side_effect = timeout
+            for call in (KeelsonClient().health, KeelsonClient().metrics):
+                with self.subTest(call=call):
+                    with self.assertRaisesRegex(KeelsonConnectionError, "read deadline expired") as caught:
+                        call()
+                    self.assertIs(caught.exception.__cause__, timeout)
+
     def test_non_object_json_and_plain_text_keep_status(self):
         for body in (b'["Maintenance"]', b'null', b"maintenance\xff", b""):
             with self.subTest(body=body):
