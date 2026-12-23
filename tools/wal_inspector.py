@@ -15,6 +15,7 @@ import zlib
 from typing import Optional
 
 WAL_MAGIC = 0x4B45454C
+WAL_VERSION = 1
 HEADER_SIZE = 32
 HEADER_FORMAT = "<IIQQII"
 
@@ -52,15 +53,19 @@ def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -
                 break
 
             record_index += 1
-            magic, ver_flags, lsn, timestamp_ns, payload_len, expected_crc = struct.unpack(
+            magic, version, lsn, timestamp_ns, payload_len, expected_crc = struct.unpack(
                 HEADER_FORMAT, header_bytes
             )
 
-            version = ver_flags & 0xFF
-            flags = (ver_flags >> 8) & 0xFF
-
             if magic != WAL_MAGIC:
                 print(f"[OFFSET {offset:08x}] CORRUPTED: Invalid magic {magic:#010x} (expected {WAL_MAGIC:#010x})", file=sys.stderr)
+                corrupt_count += 1
+                break
+
+            # Native recovery treats this entire uint32 as the version,
+            # not as a packed flags/version byte pair.
+            if version != WAL_VERSION:
+                print(f"[OFFSET {offset:08x}] Unsupported WAL version {version} (expected {WAL_VERSION})", file=sys.stderr)
                 corrupt_count += 1
                 break
 
@@ -98,7 +103,7 @@ def inspect_wal(filepath: str, verbose: bool = False, json_only: bool = False) -
                 seq_warn = " [OUT OF ORDER]" if lsn != expected_lsn else ""
                 print(f"Record #{record_index:<4} | LSN: {lsn:<5}{seq_warn} | CRC: OK ({actual_crc:#010x}) | Len: {payload_len:<4} B | UTC: {dt_str}")
                 if verbose:
-                    print(f"  Header Details: Version={version}, Flags={flags:#04x}, Offset={offset:#010x}")
+                    print(f"  Header Details: Version={version}, Offset={offset:#010x}")
                     print(f"  Payload: {payload_str}")
 
             expected_lsn = lsn + 1

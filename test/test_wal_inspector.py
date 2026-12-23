@@ -48,6 +48,27 @@ class InspectorTests(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in result.stdout.splitlines()],
                              [json.loads(payload) for payload in payloads])
 
+    def test_unknown_header_version_is_not_a_valid_record(self):
+        tool = Path(__file__).resolve().parents[1] / "tools" / "wal_inspector.py"
+        payload = b'{"workflow":"example"}'
+        def record(version, lsn):
+            return struct.pack("<IIQQII", 0x4B45454C, version, lsn, 0,
+                               len(payload), zlib.crc32(payload)) + payload
+        with tempfile.TemporaryDirectory() as tmp:
+            wal = Path(tmp) / "records.wal"
+            for version in (0, 2, 255, 257, 65537):
+                wal.write_bytes(record(1, 1) + record(version, 2))
+                for options in ([], ["--json"]):
+                    with self.subTest(version=version, options=options):
+                        result = subprocess.run([sys.executable, str(tool), str(wal), *options],
+                                                capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn("Unsupported WAL version", result.stderr)
+                        if options:
+                            self.assertEqual(result.stdout.splitlines(), [payload.decode()])
+                        else:
+                            self.assertIn("1 valid records, 1 corruptions", result.stdout)
+
     def test_directory_is_a_cli_error_not_a_traceback(self):
         tool = Path(__file__).resolve().parents[1] / "tools" / "wal_inspector.py"
         with tempfile.TemporaryDirectory() as tmp:
