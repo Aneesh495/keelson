@@ -39,6 +39,17 @@ class TestKeelsonModels(unittest.TestCase):
         self.assertEqual(restored.status, WorkflowStatus.RUNNING)
         self.assertEqual(restored.metadata["user"], "alice")
 
+    def test_workflow_status_is_a_known_enum_not_arbitrary_json(self):
+        for value in (None, 0, True, [], {}, "UNKNOWN"):
+            with self.subTest(status=value):
+                with self.assertRaises(ValueError):
+                    WorkflowInstance.from_dict({"workflow_id": "wf-1", "status": value})
+        for status in WorkflowStatus:
+            instance = WorkflowInstance.from_dict({"workflow_id": "wf-1", "status": status.value})
+            self.assertIs(instance.status, status)
+        self.assertIs(WorkflowInstance.from_dict({"workflow_id": "wf-1"}).status,
+                      WorkflowStatus.PENDING)
+
     def test_event_record_roundtrip(self):
         rec = EventRecord(
             event_id=42,

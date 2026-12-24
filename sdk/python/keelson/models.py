@@ -34,10 +34,9 @@ class WorkflowInstance:
     def from_dict(cls, data: Dict[str, Any]) -> "WorkflowInstance":
         """Deserialize from dictionary representation."""
         status_val = data.get("status", "PENDING")
-        if isinstance(status_val, str):
-            status = WorkflowStatus(status_val)
-        else:
-            status = status_val
+        if not isinstance(status_val, str):
+            raise ValueError("Workflow status must be a recognized string")
+        status = WorkflowStatus(status_val)
 
         return cls(
             workflow_id=data["workflow_id"],
