@@ -103,13 +103,31 @@ class KeelsonClient:
     def health(self) -> EngineHealth:
         """Inspect engine daemon health and operational status."""
         data = self._request_object("GET", "/health")
-        return EngineHealth(
-            status=data.get("status", "unknown"),
-            version=data.get("version", "unknown"),
-            uptime_seconds=float(data.get("uptime_seconds", 0.0)),
-            active_fibers=int(data.get("active_fibers", 0)),
-            total_events=int(data.get("total_events", 0)),
-        )
+        def count(field: str) -> int:
+            raw = data.get(field, 0)
+            if isinstance(raw, bool):
+                raise ValueError(f"{field} is not a count")
+            value = int(raw)
+            if value < 0 or (not isinstance(raw, str) and value != raw):
+                raise ValueError(f"{field} is not a nonnegative integer")
+            return value
+
+        try:
+            raw_uptime = data.get("uptime_seconds", 0.0)
+            if isinstance(raw_uptime, bool):
+                raise ValueError("uptime is not numeric")
+            uptime = float(raw_uptime)
+            if not math.isfinite(uptime) or uptime < 0:
+                raise ValueError("uptime is not finite and nonnegative")
+            return EngineHealth(
+                status=data.get("status", "unknown"),
+                version=data.get("version", "unknown"),
+                uptime_seconds=uptime,
+                active_fibers=count("active_fibers"),
+                total_events=count("total_events"),
+            )
+        except (TypeError, ValueError, OverflowError) as err:
+            raise KeelsonConnectionError("Invalid Keelson health telemetry") from err
 
     def metrics(self) -> str:
         """Fetch raw Prometheus exposition metrics from the daemon."""

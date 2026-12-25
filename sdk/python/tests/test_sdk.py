@@ -210,3 +210,27 @@ class TestMockKeelsonClient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HealthTelemetryContractTests(unittest.TestCase):
+    def test_health_rejects_nonfinite_negative_or_truncated_telemetry(self):
+        from unittest.mock import patch
+        from keelson.client import KeelsonClient
+        from keelson.exceptions import KeelsonConnectionError
+        client=KeelsonClient()
+        cases=[("uptime_seconds",float("nan")),("uptime_seconds",-0.01),("uptime_seconds",True),
+               ("active_fibers",1.5),("active_fibers",-1),("active_fibers",True),
+               ("total_events",float("inf")),("total_events",2.5)]
+        for field,value in cases:
+            with self.subTest(field=field,value=value),patch.object(client,"_request_object",return_value={field:value}):
+                with self.assertRaisesRegex(KeelsonConnectionError,"Invalid Keelson health"):
+                    client.health()
+
+    def test_health_preserves_exact_integer_counts_and_fractional_uptime(self):
+        from unittest.mock import patch
+        from keelson.client import KeelsonClient
+        client=KeelsonClient()
+        with patch.object(client,"_request_object",return_value={"uptime_seconds":"1.25","active_fibers":2,"total_events":"9007199254740993"}):
+            data=client.health()
+            self.assertEqual(data.uptime_seconds,1.25)
+            self.assertEqual(data.active_fibers,2)
+            self.assertEqual(data.total_events,9007199254740993)
