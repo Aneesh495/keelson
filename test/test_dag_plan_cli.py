@@ -75,3 +75,18 @@ class DagPlanCLI(unittest.TestCase):
         empty = invoke({"version":1,"tasks":[],"dependencies":[]})
         self.assertEqual(empty.returncode,0,empty.stderr)
         self.assertEqual(json.loads(empty.stdout)["plan"]["makespan"],0)
+
+    def test_duplicate_object_fields_are_not_ambiguous_plan_data(self):
+        cases = [
+            b'{"version":1,"version":1,"tasks":[],"dependencies":[]}',
+            b'{"version":1,"tasks":[{"id":"a","duration":1,"duration":2}],"dependencies":[]}',
+            b'{"version":1,"tasks":[{"id":"a","id":"b","duration":1}],"dependencies":[]}',
+        ]
+        for value in cases:
+            with self.subTest(value=value):
+                result = invoke(value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "")
+        good = invoke({"version": 1, "tasks": [{"id": "a", "duration": 2}], "dependencies": []})
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(json.loads(good.stdout)["plan"]["makespan"], 2)
