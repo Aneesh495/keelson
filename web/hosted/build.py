@@ -28,8 +28,47 @@ assert [x["step"] for x in fail["events"][-4:]] == ["stage", "stage", "extract",
 assert [x["result"] for x in fail["events"] if x["event"] == "compensated"] == [
     {"removed": 114}, {"released": 120},
 ]
+# Capture actual native planning decisions. The independent verifier enumerates
+# every path in the five-node fixture instead of using the native topo recurrence.
+plan_run = subprocess.run(
+    [str(root / "bin/keelson"), "run", "examples/hosted_dag_plan.wren"],
+    cwd=root, text=True, capture_output=True, check=True,
+)
+plan_lines = [x.removeprefix("HOSTED_PLAN:") for x in plan_run.stdout.splitlines()
+              if x.startswith("HOSTED_PLAN:")]
+assert len(plan_lines) == 1, plan_run.stdout
+plans = json.loads(plan_lines[0])
+assert [p["id"] for p in plans] == ["balanced", "tied", "audit-heavy"]
+for scenario, audit in zip(plans, (2, 4, 8)):
+    durations = {"extract": 3, "shape": 4, "audit": audit, "publish": 5, "notes": 1}
+    edges = [("extract", "shape"), ("extract", "audit"), ("shape", "publish"), ("audit", "publish")]
+    assert scenario["durations"] == durations
+    assert [tuple(e) for e in scenario["dependencies"]] == edges
+    paths = [(name,) for name in durations]
+    for path in paths:
+        paths.extend(path + (right,) for left, right in edges if path[-1] == left)
+    length = lambda path: sum(durations[name] for name in path)
+    makespan = max(map(length, paths))
+    expected = {}
+    for name, duration in durations.items():
+        starts = [p for p in paths if p[0] == name]
+        ends = [p for p in paths if p[-1] == name]
+        end = max(map(length, ends))
+        latest_start = makespan - max(map(length, starts))
+        start = end - duration
+        expected[name] = {"duration": duration, "earliestStart": start, "earliestFinish": end,
+                          "latestStart": latest_start, "latestFinish": latest_start + duration,
+                          "slack": latest_start - start, "critical": latest_start == start,
+                          "wave": max(len(p) - 1 for p in ends)}
+    result = scenario["plan"]
+    assert result["makespan"] == makespan and result["tasks"] == expected
+    tight = {e for e in edges if expected[e[0]]["critical"] and expected[e[1]]["critical"]
+             and expected[e[0]]["earliestFinish"] == expected[e[1]]["earliestStart"]}
+    assert len(result["criticalEdges"]) == len(tight)
+    assert {tuple(e) for e in result["criticalEdges"]} == tight
+print("Native Wren DAG plan: 3 independently verified variants, 15 task rows and critical edges.")
 source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-payload = json.dumps({"source": source, "runs": runs}, ensure_ascii=True).replace("<", "\\u003c")
+payload = json.dumps({"source": source, "runs": runs, "plans": plans}, ensure_ascii=True).replace("<", "\\u003c")
 site = here / "site"
 site.mkdir(exist_ok=True)
 (site / "index.html").write_text((here / "index.html").read_text().replace("__NATIVE_TRACE__", payload))
