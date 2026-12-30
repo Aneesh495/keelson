@@ -12,6 +12,7 @@ static void print_usage(void) {
     printf("Keelson: Resilient Durable Execution Engine (v%s)\n\n", KEELSON_VERSION);
     printf("Usage:\n");
     printf("  keelson run <script.wren>     Execute a Wren workflow script\n");
+    printf("  keelson plan <input.json>      Analyze an offline weighted DAG\n");
     printf("  keelson test                  Run all unit and integration test suites\n");
     printf("  keelson serve [--port <num>]  Start the HTTP API daemon\n");
     printf("  keelson recover <wal_path>    Inspect and recover binary WAL records\n");
@@ -65,6 +66,35 @@ int main(int argc, char **argv) {
         }
         int rc = keelson_vm_run_file(vm, argv[2]);
         keelson_vm_destroy(vm);
+        return rc;
+    }
+
+    if (strcmp(cmd, "plan") == 0) {
+        if (argc != 3) {
+            fprintf(stderr, "Error: expected one JSON plan path\n");
+            return 1;
+        }
+        const size_t limit = 1024u * 1024u;
+        FILE *input = fopen(argv[2], "rb");
+        if (!input) {
+            fprintf(stderr, "Error: cannot open plan input\n");
+            return 1;
+        }
+        char *bytes = (char *)malloc(limit + 1);
+        if (!bytes) { fclose(input); return 2; }
+        size_t count = fread(bytes, 1, limit + 1, input);
+        int failed = ferror(input);
+        fclose(input);
+        if (failed || count == 0 || count > limit || memchr(bytes, '\0', count)) {
+            fprintf(stderr, "Error: plan input must be nonempty JSON text within one MiB\n");
+            free(bytes);
+            return 1;
+        }
+        keelson_vm_t *vm = keelson_vm_create("src/wren");
+        if (!vm) { free(bytes); return 2; }
+        int rc = keelson_vm_plan_json(vm, bytes, count);
+        keelson_vm_destroy(vm);
+        free(bytes);
         return rc;
     }
 

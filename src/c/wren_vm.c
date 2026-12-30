@@ -268,6 +268,25 @@ int keelson_vm_run_file(keelson_vm_t *kvm, const char *file_path) {
     return rc;
 }
 
+// Pass untrusted data as a Wren string slot, never as executable source.
+int keelson_vm_plan_json(keelson_vm_t *kvm, const char *bytes, size_t length) {
+    if (!kvm || !kvm->vm || !bytes) return 1;
+    const char *module = "keelson_plan";
+    if (keelson_vm_interpret(kvm, module, "import \"core/dag_plan_input\" for DagPlanInput") != 0)
+        return 1;
+    WrenVM *vm = kvm->vm;
+    wrenEnsureSlots(vm, 2);
+    wrenGetVariable(vm, module, "DagPlanInput", 0);
+    wrenSetSlotBytes(vm, 1, bytes, length);
+    WrenHandle *call = wrenMakeCallHandle(vm, "analyzeJson(_)");
+    WrenInterpretResult result = wrenCall(vm, call);
+    wrenReleaseHandle(vm, call);
+    if (result != WREN_RESULT_SUCCESS || wrenGetSlotType(vm, 0) != WREN_TYPE_STRING)
+        return 1;
+    printf("%s\n", wrenGetSlotString(vm, 0));
+    return 0;
+}
+
 void keelson_vm_destroy(keelson_vm_t *kvm) {
     if (!kvm) return;
     if (kvm->vm) {
