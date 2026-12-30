@@ -45,6 +45,6 @@ class DagPlanInput {
   }
 
   static analyzeJson(source) {
-    return Json.stringify(analyze(Json.parse(source)))
+    return Json.stringify(analyze(Json.parseUnique(source)))
   }
 }
