@@ -265,6 +265,12 @@ class JsonParser {
   construct new(source) {
     _lexer = JsonLexer.new(source)
     _currentToken = _lexer.nextToken()
+    _rejectDuplicateKeys = false
+  }
+
+  rejectDuplicateKeys() {
+    _rejectDuplicateKeys = true
+    return this
   }
 
   parse() {
@@ -322,6 +328,9 @@ class JsonParser {
       }
       var key = _currentToken.value
       consume(JsonToken.STRING)
+      if (_rejectDuplicateKeys && map.containsKey(key)) {
+        Fiber.abort("Duplicate JSON object field: " + key)
+      }
 
       consume(JsonToken.COLON)
       var val = parseValue()
@@ -382,6 +391,13 @@ class Json {
     }
     var parser = JsonParser.new(source)
     return parser.parse()
+  }
+
+  // Opt-in duplicate-key rejection for data formats requiring unique fields.
+  // Legacy callers of parse retain their existing behavior.
+  static parseUnique(source) {
+    if (source == null || source.count == 0) return null
+    return JsonParser.new(source).rejectDuplicateKeys().parse()
   }
 
   // Serializes a Wren value into a compact JSON string.
