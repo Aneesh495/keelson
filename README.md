@@ -159,7 +159,23 @@ each node's earliest/latest start/finish, slack, dependency wave, and all tight
 critical edges. Unrelated tasks share the same makespan deadline, so a short
 independent task can have positive slack. Zero-duration nodes participate in
 precedence, and equal-length critical paths retain every tight critical edge.
-The example's abstract makespan is 12; the audit task has slack 2. This is not
+The example's abstract makespan is 12; the audit task has slack 2.
+
+For a caller-defined offline plan, save a JSON file and run:
+
+```json
+{"version":1,"tasks":[{"id":"extract","duration":3},{"id":"validate","duration":4}],"dependencies":[["extract","validate"]]}
+```
+
+```sh
+./bin/keelson plan plan.json
+```
+
+Task IDs use 1 to 64 lowercase ASCII letters, digits, underscores or hyphens.
+Dependencies are prerequisite-first pairs. Duplicate IDs, duplicate/unknown
+edges, cycles, malformed plan objects and inputs above one MiB are rejected
+without a partial report. The native Wren parser receives text as data, never
+as a script. No task actions are accepted by this command. This is not
 a resource-constrained execution schedule or a production workflow.
 
 ### Starting the HTTP Daemon

@@ -27,6 +27,7 @@ test-wren: build
 	@mkdir -p data/wal data/test_wal
 	@echo "Running Wren test suite via native host..."
 	@./$(BIN) test
+	@python3 -m unittest discover -s test -p test_dag_plan_cli.py
 
 test-python:
 	@echo "Running Python SDK test suite..."
