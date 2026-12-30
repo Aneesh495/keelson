@@ -116,6 +116,78 @@ class Dag {
     return sorted
   }
 
+  // Pure planning pass. Durations are integer abstract time units; this does
+  // not invoke task closures, reserve resources, or promise actual runtimes.
+  // With unbounded parallelism, the minimum makespan is the longest weighted
+  // path. A zero slack task/edge belongs to at least one such critical path.
+  plan(durations) {
+    if (!(durations is Map) || durations.count != _nodes.count || _nodes.count > 10000) {
+      Fiber.abort("DAG plan requires one duration per node, with at most 10000 nodes")
+    }
+    for (entry in _nodes) {
+      if (!durations.containsKey(entry.key)) Fiber.abort("Missing task duration: " + entry.key)
+      var duration = durations[entry.key]
+      if (!(duration is Num) || duration.floor != duration || duration < 0 || duration > 1000000) {
+        Fiber.abort("Task duration must be an integer from 0 to 1000000")
+      }
+    }
+
+    var order = topologicalSort()
+    var earliest = {}
+    var finish = {}
+    var waves = {}
+    var makespan = 0
+    for (node in order) {
+      var start = 0
+      var wave = 0
+      for (dep in node.dependencies) {
+        if (finish[dep.id] > start) start = finish[dep.id]
+        if (waves[dep.id] + 1 > wave) wave = waves[dep.id] + 1
+      }
+      earliest[node.id] = start
+      finish[node.id] = start + durations[node.id]
+      waves[node.id] = wave
+      if (finish[node.id] > makespan) makespan = finish[node.id]
+    }
+
+    var latest = {}
+    var rows = {}
+    var i = order.count - 1
+    while (i >= 0) {
+      var node = order[i]
+      var end = makespan
+      for (dep in node.dependents) {
+        if (latest[dep.id] < end) end = latest[dep.id]
+      }
+      var start = end - durations[node.id]
+      latest[node.id] = start
+      var slack = start - earliest[node.id]
+      rows[node.id] = {
+        "duration": durations[node.id],
+        "earliestStart": earliest[node.id],
+        "earliestFinish": finish[node.id],
+        "latestStart": start,
+        "latestFinish": end,
+        "slack": slack,
+        "critical": slack == 0,
+        "wave": waves[node.id]
+      }
+      i = i - 1
+    }
+
+    var edges = []
+    for (node in order) {
+      if (rows[node.id]["critical"]) {
+        for (dep in node.dependents) {
+          if (rows[dep.id]["critical"] && finish[node.id] == earliest[dep.id]) {
+            edges.add([node.id, dep.id])
+          }
+        }
+      }
+    }
+    return {"makespan": makespan, "tasks": rows, "criticalEdges": edges}
+  }
+
   // Executes the DAG nodes in topological order.
   execute() {
     var order = topologicalSort()

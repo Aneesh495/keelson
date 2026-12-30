@@ -142,6 +142,26 @@ make test
 ./bin/keelson run examples/human_approval.wren
 ```
 
+### Offline weighted DAG planning
+
+The native Wren DAG also exposes a pure `plan(durations)` operation for planning
+hypothetical workflow dependencies. It does not invoke task actions, allocate
+workers, or predict operational latency. Supply exactly one integer duration in
+abstract time units per node (0 through 1,000,000; at most 10,000 nodes). Cycles
+and invalid duration maps are rejected before planning.
+
+```sh
+./bin/keelson run examples/dag_plan.wren
+```
+
+The JSON report contains the longest-path makespan under unlimited parallelism,
+each node's earliest/latest start/finish, slack, dependency wave, and all tight
+critical edges. Unrelated tasks share the same makespan deadline, so a short
+independent task can have positive slack. Zero-duration nodes participate in
+precedence, and equal-length critical paths retain every tight critical edge.
+The example's abstract makespan is 12; the audit task has slack 2. This is not
+a resource-constrained execution schedule or a production workflow.
+
 ### Starting the HTTP Daemon
 ```bash
 ./bin/keelson serve --port 8080
