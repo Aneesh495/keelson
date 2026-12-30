@@ -1,0 +1,1 @@
+{"version":1,"tasks":[{"id":"a","duration":3},{"id":"b","duration":4},{"id":"c","duration":2}],"dependencies":[["a","b"],["a","c"]]}
