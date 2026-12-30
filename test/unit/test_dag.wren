@@ -63,6 +63,41 @@ TestRunner.describe("DAG Orchestrator and Join Patterns", Fn.new {
     }, "Cyclic graph must abort with cycle error")
   })
 
+  TestRunner.test("duplicate task identifiers fail before damaging graph edges", Fn.new {
+    var dag = Dag.new()
+    var first = dag.addNode("root", Fn.new { |deps| 2 })
+    dag.addNode("child", Fn.new { |deps| deps["root"] + 1 })
+    dag.addDependency("child", "root")
+    var duplicate = Fiber.new(Fn.new {
+      dag.addNode("root", Fn.new { |deps| 99 })
+    })
+    duplicate.try()
+    TestRunner.assertNotNull(duplicate.error)
+    TestRunner.assertTrue(dag.nodes["root"] == first)
+    TestRunner.assertEqual(2, dag.count)
+    TestRunner.assertEqual(3, dag.execute()["child"])
+  })
+
+  TestRunner.test("quorum validates bounds before starting a task", Fn.new {
+    var invoked = []
+    var tasks = [Fn.new {
+      invoked.add("called")
+      return 7
+    }]
+    for (bad in [-1, 0.5, 2, "one"]) {
+      var attempt = Fiber.new(Fn.new {
+        Dag.joinQuorum(tasks, bad)
+      })
+      attempt.try()
+      TestRunner.assertNotNull(attempt.error)
+    }
+    TestRunner.assertEqual(0, invoked.count)
+    TestRunner.assertEqual(0, Dag.joinQuorum(tasks, 0).count)
+    TestRunner.assertEqual(0, invoked.count)
+    TestRunner.assertEqual(7, Dag.joinQuorum(tasks, 1)[0])
+    TestRunner.assertEqual(1, invoked.count)
+  })
+
   TestRunner.test("joinAll barrier waits for all branches", Fn.new {
     var tasks = [
       Fn.new { 10 },

@@ -61,6 +61,8 @@ class Dag {
 
   // Adds a task node to the DAG with an execution closure.
   addNode(id, actionFn) {
+    if (!(id is String) || id.count == 0) Fiber.abort("Task id must be a nonempty string")
+    if (_nodes.containsKey(id)) Fiber.abort("Duplicate task node: " + id)
     var node = DagNode.new(id, actionFn)
     _nodes[id] = node
     return node
@@ -172,6 +174,11 @@ class Dag {
 
   // Barrier joinQuorum: returns results as soon as requiredCount tasks succeed.
   static joinQuorum(tasks, requiredCount) {
+    if (!(requiredCount is Num) || requiredCount.floor != requiredCount ||
+        requiredCount < 0 || requiredCount > tasks.count) {
+      Fiber.abort("joinQuorum: invalid required count")
+    }
+    if (requiredCount == 0) return []
     var successes = []
     for (task in tasks) {
       var fiber = Fiber.new(task)
