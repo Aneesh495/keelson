@@ -33,13 +33,15 @@ static WrenLoadModuleResult load_module(WrenVM *vm, const char *name) {
     (void)vm;
     WrenLoadModuleResult result = {0};
     const char *path = NULL;
-    /* Only these four tracked pure modules are available in the capsule. */
+    /* Only these five tracked pure modules are available in the capsule. */
     if (!strcmp(name, "core/dag_plan_input"))
         path = "src/wren/core/dag_plan_input.wren";
     else if (!strcmp(name, "./dag") || !strcmp(name, "core/dag") || !strcmp(name, "dag"))
         path = "src/wren/core/dag.wren";
     else if (!strcmp(name, "./json") || !strcmp(name, "core/json") || !strcmp(name, "json"))
         path = "src/wren/core/json.wren";
+    else if (!strcmp(name, "./priority_queue") || !strcmp(name, "core/priority_queue") || !strcmp(name, "priority_queue"))
+        path = "src/wren/core/priority_queue.wren";
     else if (!strcmp(name, "./errors") || !strcmp(name, "core/errors") || !strcmp(name, "errors"))
         path = "src/wren/core/errors.wren";
     if (path) {

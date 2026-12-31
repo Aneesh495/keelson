@@ -13,9 +13,13 @@ class DagPlanInput {
   }
 
   static analyze(spec) {
-    if (!(spec is Map) || spec.count != 3 || spec["version"] != 1 ||
-        !(spec["tasks"] is List) || !(spec["dependencies"] is List)) {
-      Fiber.abort("Plan requires version 1, tasks and dependencies")
+    if (!(spec is Map) || !(spec["tasks"] is List) || !(spec["dependencies"] is List)) {
+      Fiber.abort("Plan requires tasks and dependencies")
+    }
+    var version = spec["version"]
+    if (!((version == 1 && spec.count == 3) ||
+          (version == 2 && spec.count == 4 && spec.containsKey("workers")))) {
+      Fiber.abort("Plan requires version 1 or version 2 with workers")
     }
     var tasks = spec["tasks"]
     var dependencies = spec["dependencies"]
@@ -40,6 +44,9 @@ class DagPlanInput {
       if (seen.containsKey(key)) Fiber.abort("Duplicate plan dependency")
       seen[key] = true
       graph.addDependency(edge[1], edge[0])
+    }
+    if (version == 2) {
+      return {"schema": "keelson.dag-plan/2", "plan": graph.schedule(durations, spec["workers"])}
     }
     return {"schema": "keelson.dag-plan/1", "plan": graph.plan(durations)}
   }

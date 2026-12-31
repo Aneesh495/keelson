@@ -178,6 +178,34 @@ without a partial report. The native Wren parser receives text as data, never
 as a script. No task actions are accepted by this command. This is not
 a resource-constrained execution schedule or a production workflow.
 
+
+Version 2 adds an explicitly **heuristic** offline schedule for 1 to 256 identical workers:
+
+```json
+{"version":2,"workers":2,"tasks":[{"id":"extract","duration":3},{"id":"audit","duration":4},{"id":"publish","duration":5}],"dependencies":[["extract","publish"],["audit","publish"]]}
+```
+
+The native Wren scheduler uses longest remaining weighted path as its ready-task priority,
+breaking ties by UTF-8 byte order. All completions at a timestamp release dependencies
+before new dispatch; zero-duration tasks progress immediately without consuming a worker.
+The earliest available numbered worker is chosen deterministically. Time advances to the
+next completion, not by polling every integer tick. Every positive task occupies the
+half-open interval `[start, finish)` of one worker.
+
+For total work W, worker count m, and longest weighted dependency path C, every feasible
+nonpreemptive schedule has makespan at least L = max(C, ceil(W/m)): dependencies force
+C and each worker can do at most one positive-duration task at a time. The reported
+`lowerBound` and `gap = makespan - lowerBound` therefore provide a transparent certificate
+of the gap to a lower bound, not a claimed optimality gap to an unknown optimum. If the
+gap is zero the resulting schedule is optimal under this finite abstract model.
+
+Weighted-path analysis takes O(V+E) after graph construction; canonical ranks and worker
+event heaps add O(V log V) and O(V log m), without expanding individual time units.
+Task and edge construction retain the existing validation and adjacency-list costs.
+The existing native Wren heaps own scheduling decisions; Python tests independently
+enumerate small feasible integer schedules. This does not execute closures, contact a
+service, reserve resources, or predict live latency.
+
 ### Starting the HTTP Daemon
 ```bash
 ./bin/keelson serve --port 8080

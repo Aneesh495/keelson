@@ -15,6 +15,7 @@ PATHS = (
     "src/wren/core/dag_plan_input.wren",
     "src/wren/core/errors.wren",
     "src/wren/core/json.wren",
+    "src/wren/core/priority_queue.wren",
     "test/test_dag_plan_cli.py",
     "test/test_dag_plan_detached.py",
     "tools/dag_plan/Makefile",

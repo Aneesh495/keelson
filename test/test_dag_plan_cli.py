@@ -155,3 +155,28 @@ class DagPlanCLI(unittest.TestCase):
         result = invoke({"version":2,"workers":1,"tasks":[],"dependencies":[]})
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout)["plan"]["makespan"],0)
+
+
+    def test_list_schedule_is_honestly_nonoptimal_on_known_control(self):
+        # Two chains a->e and c->d plus independent b. A feasible optimum
+        # occupies both workers for eight units, but longest-tail priority
+        # gives nine; a claimed exact scheduler would be false.
+        weights = dict(zip("abcde",(4,3,2,4,3)))
+        doc = {"version":2,"workers":2,"tasks":[{"id":n,"duration":d}
+                                                  for n,d in weights.items()],
+               "dependencies":[["a","e"],["c","d"]]}
+        result = invoke(doc)
+        self.assertEqual(result.returncode,0,result.stderr)
+        plan = json.loads(result.stdout)["plan"]
+        self.assertEqual(plan["lowerBound"],8)
+        self.assertEqual(plan["makespan"],9)
+        self.assertEqual(plan["gap"],1)
+        # Explicit optimal witness: the independent worker timelines
+        # are a(0-4), d(4-8) and c(0-2), b(2-5), e(5-8).
+        witness = {"a":(0,4,0),"d":(4,8,0),"c":(0,2,1),
+                   "b":(2,5,1),"e":(5,8,1)}
+        self.assertTrue(all(witness[b][0] >= witness[a][1] for a,b in doc["dependencies"]))
+        for worker in (0,1):
+            intervals = sorted((a,b) for a,b,w in witness.values() if w==worker)
+            self.assertTrue(all(a[1]<=b[0] for a,b in zip(intervals,intervals[1:])))
+        self.assertEqual(max(b for a,b,w in witness.values()),plan["lowerBound"])

@@ -3,6 +3,7 @@
 // joinAll, joinAny, and joinQuorum.
 
 import "./errors" for CircularDependencyError
+import "./priority_queue" for PriorityQueue
 
 class DagNode {
   construct new(id, actionFn) {
@@ -97,8 +98,10 @@ class Dag {
 
     var sorted = []
 
-    while (ready.count > 0) {
-      var node = ready.removeAt(0)
+    var cursor = 0
+    while (cursor < ready.count) {
+      var node = ready[cursor]
+      cursor = cursor + 1
       sorted.add(node)
 
       for (dep in node.dependents) {
@@ -186,6 +189,102 @@ class Dag {
       }
     }
     return {"makespan": makespan, "tasks": rows, "criticalEdges": edges}
+  }
+
+  // Offline nonpreemptive list scheduling on identical workers. This is a
+  // feasible heuristic, not an exact optimizer or a worker reservation.
+  schedule(durations, workers) {
+    if (!(workers is Num) || workers.floor != workers || workers < 1 || workers > 256) {
+      Fiber.abort("Worker count must be an integer from 1 to 256")
+    }
+    var unbounded = plan(durations)
+    var horizon = unbounded["makespan"]
+    var ids = []
+    var work = 0
+    for (entry in _nodes) {
+      ids.add(entry.key)
+      work = work + durations[entry.key]
+    }
+    // Canonical byte order, independent of map and edge insertion order.
+    ids.sort { |a, b|
+      var x = a.bytes
+      var y = b.bytes
+      var i = 0
+      while (i < x.count && i < y.count) {
+        if (x[i] != y[i]) return x[i] < y[i]
+        i = i + 1
+      }
+      return x.count < y.count
+    }
+    var remaining = {}
+    var priority = {}
+    var stride = ids.count + 1
+    for (i in 0...ids.count) {
+      var id = ids[i]
+      remaining[id] = _nodes[id].dependencies.count
+      // horizon - latestStart is the longest weighted path starting here.
+      // The bounded product is below 2^53, so the packed rank is exact.
+      var tail = horizon - unbounded["tasks"][id]["latestStart"]
+      priority[id] = -tail * stride + i
+    }
+
+    var ready = PriorityQueue.new()
+    var instant = PriorityQueue.new()
+    var free = PriorityQueue.new()
+    var running = PriorityQueue.new()
+    for (worker in 0...workers) free.push(worker, worker)
+    var enqueue = Fn.new { |id|
+      if (durations[id] == 0) {
+        instant.push(id, priority[id])
+      } else {
+        ready.push(id, priority[id])
+      }
+    }
+    var release = Fn.new { |id|
+      for (node in _nodes[id].dependents) {
+        remaining[node.id] = remaining[node.id] - 1
+        if (remaining[node.id] == 0) enqueue.call(node.id)
+      }
+    }
+    for (id in ids) {
+      if (remaining[id] == 0) enqueue.call(id)
+    }
+
+    var rows = {}
+    var clock = 0
+    var done = 0
+    while (done < ids.count) {
+      // Process every completion at this timestamp before selecting tasks.
+      while (!running.isEmpty && running.peek()["finish"] == clock) {
+        var finished = running.pop()
+        free.push(finished["worker"], finished["worker"])
+        done = done + 1
+        release.call(finished["id"])
+      }
+      // Instantaneous tasks release successors without consuming a worker.
+      while (!instant.isEmpty) {
+        var id = instant.pop()
+        rows[id] = {"duration": 0, "start": clock, "finish": clock, "worker": null}
+        done = done + 1
+        release.call(id)
+      }
+      while (!free.isEmpty && !ready.isEmpty) {
+        var id = ready.pop()
+        var worker = free.pop()
+        var finish = clock + durations[id]
+        rows[id] = {"duration": durations[id], "start": clock, "finish": finish, "worker": worker}
+        running.push({"id": id, "worker": worker, "finish": finish}, finish * (workers + 1) + worker)
+      }
+      if (done == ids.count) break
+      if (running.isEmpty) Fiber.abort("Bounded schedule made no progress")
+      clock = running.peek()["finish"]
+    }
+    var workBound = (work / workers).ceil
+    var lower = horizon
+    if (workBound > lower) lower = workBound
+    return {"workers": workers, "makespan": clock, "lowerBound": lower,
+            "criticalPathBound": horizon, "workBound": workBound,
+            "gap": clock - lower, "tasks": rows}
   }
 
   // Executes the DAG nodes in topological order.
