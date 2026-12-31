@@ -3,7 +3,7 @@
 A resilient durable execution engine that schedules fiber workflows, guarantees saga compensation across failures, and replays event histories from an append-only log.
 
 [![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
-[![Tests](https://img.shields.io/badge/tests-81%2F81%20passing-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-91%2F91%20passing-brightgreen.svg)]()
 [![Wren](https://img.shields.io/badge/language-Wren%200.4.0-blue.svg)]()
 [![C99](https://img.shields.io/badge/host-C99-blue.svg)]()
 [![Python](https://img.shields.io/badge/sdk-Python%203.9+-blue.svg)]()
@@ -122,7 +122,7 @@ make build
 This produces the native binary executable at `./bin/keelson`.
 
 ### Running All Test Suites
-Execute both the 81-test Wren engine suite and the Python SDK test suite:
+Execute both the 91-test Wren engine suite and the Python SDK test suite:
 ```bash
 make test
 ```
@@ -205,6 +205,32 @@ Task and edge construction retain the existing validation and adjacency-list cos
 The existing native Wren heaps own scheduling decisions; Python tests independently
 enumerate small feasible integer schedules. This does not execute closures, contact a
 service, reserve resources, or predict live latency.
+
+
+### Verify an externally supplied offline schedule
+
+Version 3 accepts the same task/dependency and worker fields as version 2,
+plus a `schedule` object keyed by task ID, containing exactly the four row
+fields `duration`, `start`, `finish`, and `worker`. For example, a version-2
+plan can be checked by using its `plan.tasks` rows as the new `schedule` field
+and changing the input version to 3.
+
+The verifier is separate from list scheduling: it validates exact coverage,
+integer timestamps from 0 through 10,000,000,000, duration equality, worker
+bounds, and every precedence constraint. For each worker it sorts that
+worker's positive-duration intervals and rejects overlapping adjacent intervals.
+A sweep of split start/end events, ordering ends before starts at a shared
+timestamp, independently computes peak concurrency. Zero-duration tasks have
+null workers and no occupancy event. It recomputes the critical-path and
+work bounds from the declared graph, never trusting a supplied headline number.
+
+A valid receipt (`keelson.dag-plan-verification/1`) reports checked task and
+dependency counts, measured schedule makespan, peak worker count, lower bound,
+and gap. The checks cost O(V log V + E) after graph construction and support
+hypothetical assignments from other solvers as well. If the difference from
+the certified lower bound is zero the submitted schedule is optimal within
+the stated abstract model; nonzero is not a proof of suboptimality. A rejected
+receipt returns a nonzero exit without partial JSON.
 
 ### Starting the HTTP Daemon
 ```bash

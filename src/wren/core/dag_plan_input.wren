@@ -18,8 +18,10 @@ class DagPlanInput {
     }
     var version = spec["version"]
     if (!((version == 1 && spec.count == 3) ||
-          (version == 2 && spec.count == 4 && spec.containsKey("workers")))) {
-      Fiber.abort("Plan requires version 1 or version 2 with workers")
+          (version == 2 && spec.count == 4 && spec.containsKey("workers")) ||
+          (version == 3 && spec.count == 5 && spec.containsKey("workers") &&
+           spec.containsKey("schedule")))) {
+      Fiber.abort("Plan requires version 1, version 2 with workers, or version 3 with schedule")
     }
     var tasks = spec["tasks"]
     var dependencies = spec["dependencies"]
@@ -44,6 +46,10 @@ class DagPlanInput {
       if (seen.containsKey(key)) Fiber.abort("Duplicate plan dependency")
       seen[key] = true
       graph.addDependency(edge[1], edge[0])
+    }
+    if (version == 3) {
+      return {"schema": "keelson.dag-plan-verification/1",
+              "verification": graph.verifySchedule(durations, spec["workers"], spec["schedule"])}
     }
     if (version == 2) {
       return {"schema": "keelson.dag-plan/2", "plan": graph.schedule(durations, spec["workers"])}
