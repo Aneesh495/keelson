@@ -51,6 +51,16 @@ TestRunner.describe("RetryPolicy Backoff and Jitter Calculation", Fn.new {
     TestRunner.assertFalse(policy.shouldRetry(1, "Error 401 Unauthorized"))
   })
 
+  TestRunner.test("deterministic jitter matches exact 31-bit LCG states", Fn.new {
+    var policy = RetryPolicy.new()
+    var expected = [231794730, 1126946331, 1757975480, 850994577,
+                    1634557174, 707246327, 1397699428, 1035569613,
+                    1904890498, 1335160211, 1434329552, 1273099721]
+    for (state in expected) {
+      TestRunner.assertEqual(state, policy.pseudoRandom() * 2147483648)
+    }
+  })
+
   TestRunner.test("jitter strategies produce bounded delays", Fn.new {
     var policyFull = RetryPolicy.new()
       .initialInterval(200)
