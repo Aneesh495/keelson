@@ -149,6 +149,9 @@ TestRunner.describe("Historical signal replay", Fn.new {
           for (i in 0...names) {
             TestRunner.assertNull(engine.consumeHistoricalSignal("s" + i.toString))
           }
+          if (engine == replay) {
+            for (i in 0...names) TestRunner.assertFalse(replay.hasHistoricalSignal("s" + i.toString))
+          }
         }
       }
       var median = Fn.new { |samples|

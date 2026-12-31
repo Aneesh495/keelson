@@ -134,11 +134,8 @@ class Workflow {
 
   // Waits for an incoming signal matching signalName.
   waitForSignal(signalName) {
-    if (_replayEngine.isReplaying) {
-      var histSignal = _replayEngine.consumeHistoricalSignal(signalName)
-      if (histSignal != null) {
-        return histSignal
-      }
+    if (_replayEngine.isReplaying && _replayEngine.hasHistoricalSignal(signalName)) {
+      return _replayEngine.consumeHistoricalSignal(signalName)
     }
 
     if (_signalMailbox.containsKey(signalName) && _signalMailbox[signalName].count > 0) {

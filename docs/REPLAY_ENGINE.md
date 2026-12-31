@@ -84,3 +84,38 @@ For long-running workflows with thousands of events, replaying from event #1 int
 - **Snapshot Creation:** The `SnapshotManager` captures a point-in-time state dictionary and serializes it to disk using atomic write-rename semantics.
 - **Log Compaction:** The `LogCompactor` archives or truncates historical events preceding the snapshot boundary.
 - **Recovery Acceleration:** Replay loads the latest valid snapshot $S_k$ directly and replays only the delta events $[e_{k+1}, \dots, e_t]$, reducing cold-start recovery time from $O(N)$ to $O(1)$.
+
+
+## Historical signal delivery index
+
+A replay signal is a recorded name and payload, with `null` a legitimate
+payload rather than a missing-event sentinel. The existing workflow
+wait primitive consumes the earliest recorded signal of the requested
+name; cross-name global ordering is not imposed by this interface.
+
+The replay initializer walks the event log once and appends each signal
+to a queue keyed by its name. Each queue retains arrival order and keeps
+a head cursor. A consumption reads one slot, clears the payload reference,
+and advances that cursor; the per-name queue is removed when exhausted.
+The invariant is that its suffix starting at the cursor equals the
+unconsumed subsequence of historical signals of that name. Removing
+a slot from one name does not change another name's suffix.
+
+For N historical signals and Q requested consumptions, the previous
+global list could scan and shift O(N) entries on each call. The queue
+index takes O(N) queue slots and expected O(N + Q) total index/lookup
+work under the Wren map's normal hashing behavior, without list-head
+shifts. Index construction is part of replay initialization, not the
+timed consumption loop. Signal payloads remain in the original event
+log; this change does not promise constant-memory historical replay.
+
+The direct consumption function retains its null return for an absent
+name. The workflow primitive first checks recorded presence, so a real
+null signal is delivered instead of causing an unexpected live yield.
+When the queue is absent, the existing live mailbox path is used.
+Native tests verify false, zero, empty-string and null values, drained
+queues, per-name ordering and actual live continuation. A small and
+wide grouped synthetic workload compares the native index to an
+independent literal scan using paired `System.clock` measurements.
+The measured operation excludes event-log construction and distributed
+execution, and has no wall-clock pass threshold.
