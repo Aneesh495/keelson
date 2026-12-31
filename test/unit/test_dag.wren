@@ -228,6 +228,35 @@ TestRunner.describe("DAG Orchestrator and Join Patterns", Fn.new {
     TestRunner.assertEqual(0, Dag.new().plan({})["makespan"])
   })
 
+  TestRunner.test("bounded worker plan is deterministic and action-free", Fn.new {
+    var graph = Dag.new()
+    for (id in ["d", "c", "b", "a", "gate"]) {
+      graph.addNode(id, Fn.new { |deps| Fiber.abort("Unexpected action") })
+    }
+    graph.addDependency("b", "a")
+    graph.addDependency("d", "b")
+    graph.addDependency("d", "c")
+    graph.addDependency("c", "gate")
+    var duration = {"a": 3, "b": 4, "c": 2, "d": 5, "gate": 0}
+    var bounded = graph.schedule(duration, 2)
+    var rows = bounded["tasks"]
+    TestRunner.assertEqual(12, bounded["makespan"])
+    TestRunner.assertEqual(12, bounded["lowerBound"])
+    TestRunner.assertEqual(0, bounded["gap"])
+    TestRunner.assertEqual(0, rows["gate"]["start"])
+    TestRunner.assertEqual(null, rows["gate"]["worker"])
+    TestRunner.assertEqual(0, rows["a"]["start"])
+    TestRunner.assertEqual(0, rows["c"]["start"])
+    TestRunner.assertEqual(7, rows["d"]["start"])
+    TestRunner.assertEqual(14, graph.schedule(duration, 1)["makespan"])
+    for (entry in graph.nodes) TestRunner.assertEqual("PENDING", entry.value.status)
+    for (bad in [0, -1, 1.5, 257, "2"]) {
+      var failed = Fiber.new(Fn.new { graph.schedule(duration, bad) })
+      failed.try()
+      TestRunner.assertNotNull(failed.error)
+    }
+  })
+
   TestRunner.test("joinAll barrier waits for all branches", Fn.new {
     var tasks = [
       Fn.new { 10 },
