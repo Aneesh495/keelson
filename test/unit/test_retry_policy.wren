@@ -59,6 +59,11 @@ TestRunner.describe("RetryPolicy Backoff and Jitter Calculation", Fn.new {
     for (state in expected) {
       TestRunner.assertEqual(state, policy.pseudoRandom() * 2147483648)
     }
+    for (i in 13...4097) {
+      var state = policy.pseudoRandom() * 2147483648
+      if (i == 1000) TestRunner.assertEqual(1236085997, state)
+      if (i == 4096) TestRunner.assertEqual(1110850837, state)
+    }
   })
 
   TestRunner.test("jitter strategies produce bounded delays", Fn.new {
