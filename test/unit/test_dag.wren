@@ -257,6 +257,37 @@ TestRunner.describe("DAG Orchestrator and Join Patterns", Fn.new {
     }
   })
 
+  TestRunner.test("independent verifier accepts external optimum and rejects forged rows", Fn.new {
+    var graph = Dag.new()
+    for (id in ["a", "b", "zero"]) {
+      graph.addNode(id, Fn.new { |deps| Fiber.abort("Unexpected action") })
+    }
+    graph.addDependency("zero", "a")
+    var durations = {"a": 2, "b": 3, "zero": 0}
+    var rows = {
+      "a": {"duration": 2, "start": 0, "finish": 2, "worker": 0},
+      "b": {"duration": 3, "start": 0, "finish": 3, "worker": 1},
+      "zero": {"duration": 0, "start": 2, "finish": 2, "worker": null}
+    }
+    var receipt = graph.verifySchedule(durations, 2, rows)
+    TestRunner.assertEqual(3, receipt["makespan"])
+    TestRunner.assertEqual(3, receipt["lowerBound"])
+    TestRunner.assertEqual(0, receipt["gap"])
+    TestRunner.assertEqual(2, receipt["peakWorkers"])
+    TestRunner.assertEqual(1, receipt["checkedDependencies"])
+    rows["b"]["worker"] = 0
+    var overlap = Fiber.new(Fn.new { graph.verifySchedule(durations, 2, rows) })
+    overlap.try()
+    TestRunner.assertNotNull(overlap.error)
+    rows["b"]["worker"] = 1
+    rows["zero"]["start"] = 1
+    rows["zero"]["finish"] = 1
+    var early = Fiber.new(Fn.new { graph.verifySchedule(durations, 2, rows) })
+    early.try()
+    TestRunner.assertNotNull(early.error)
+    for (entry in graph.nodes) TestRunner.assertEqual("PENDING", entry.value.status)
+  })
+
   TestRunner.test("joinAll barrier waits for all branches", Fn.new {
     var tasks = [
       Fn.new { 10 },
