@@ -16,7 +16,7 @@ bin/keelson plan tools/dag_plan/example.json
 
 This exercises the original native Wren calculation. The tests include literal
 path enumeration over all 64 ordered four-node graphs, invalid input controls,
-a separate 128-node synthetic recurrence, and version-2 bounded-worker schedule checks against exhaustive small-instance optimal schedules. The output describes hypothetical assignments only and does not execute
+a separate 128-node synthetic recurrence, and version-2 bounded-worker schedule checks against exhaustive small-instance optimal schedules, and version-3 independent verification of an externally supplied optimum and forged assignments. The output describes hypothetical assignments only and does not execute
 or reserve actual work. No Linux or production execution claim is made.
 
 From a clean repository checkout, run `python3 -B tools/package_dag_plan.py

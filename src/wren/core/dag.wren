@@ -287,6 +287,91 @@ class Dag {
             "gap": clock - lower, "tasks": rows}
   }
 
+  // Verify a caller-supplied schedule without reproducing the heuristic.
+  // Rows may come from any external optimizer, but all checks are pure
+  // and limited to the declared hypothetical DAG.
+  verifySchedule(durations, workers, rows) {
+    if (!(workers is Num) || workers.floor != workers || workers < 1 || workers > 256) {
+      Fiber.abort("Worker count must be an integer from 1 to 256")
+    }
+    var unbounded = plan(durations)
+    if (!(rows is Map) || rows.count != _nodes.count) {
+      Fiber.abort("Schedule requires exactly one row per task")
+    }
+    var slots = []
+    for (worker in 0...workers) slots.add([])
+    var events = []
+    var makespan = 0
+    var work = 0
+    var edgeCount = 0
+
+    for (entry in _nodes) {
+      var id = entry.key
+      if (!rows.containsKey(id)) Fiber.abort("Missing scheduled task: " + id)
+      var row = rows[id]
+      if (!(row is Map) || row.count != 4 || !row.containsKey("start") ||
+          !row.containsKey("finish") || !row.containsKey("duration") ||
+          !row.containsKey("worker")) Fiber.abort("Invalid schedule row: " + id)
+      var duration = durations[id]
+      var start = row["start"]
+      var finish = row["finish"]
+      var worker = row["worker"]
+      if (!(start is Num) || start.floor != start || start < 0 || start > 10000000000 ||
+          !(finish is Num) || finish != start + duration || finish > 10000000000 ||
+          row["duration"] != duration) Fiber.abort("Invalid schedule time: " + id)
+      if (duration == 0) {
+        if (worker != null) Fiber.abort("Zero-duration task must have no worker: " + id)
+      } else {
+        if (!(worker is Num) || worker.floor != worker || worker < 0 || worker >= workers) {
+          Fiber.abort("Invalid worker for task: " + id)
+        }
+        slots[worker].add([start, finish])
+        events.add([start, 1])
+        events.add([finish, -1])
+      }
+      work = work + duration
+      if (finish > makespan) makespan = finish
+    }
+
+    // Dependency verification is independent of the schedule's dispatch order.
+    for (entry in _nodes) {
+      for (before in entry.value.dependencies) {
+        edgeCount = edgeCount + 1
+        if (rows[before.id]["finish"] > rows[entry.key]["start"]) {
+          Fiber.abort("Schedule violates dependency: " + before.id + " -> " + entry.key)
+        }
+      }
+    }
+
+    // Verify one worker's assigned intervals, not merely aggregate capacity.
+    for (intervals in slots) {
+      intervals.sort { |a, b| a[0] < b[0] }
+      var end = 0
+      for (interval in intervals) {
+        if (interval[0] < end) Fiber.abort("Worker intervals overlap")
+        end = interval[1]
+      }
+    }
+    events.sort { |a, b| a[0] < b[0] || (a[0] == b[0] && a[1] < b[1]) }
+    var active = 0
+    var peak = 0
+    for (event in events) {
+      active = active + event[1]
+      if (active < 0 || active > workers) Fiber.abort("Schedule capacity violated")
+      if (active > peak) peak = active
+    }
+    if (active != 0) Fiber.abort("Schedule event accounting is unbalanced")
+    var critical = unbounded["makespan"]
+    var workBound = (work / workers).ceil
+    var lower = critical
+    if (workBound > lower) lower = workBound
+    if (makespan < lower) Fiber.abort("Schedule violates a certified lower bound")
+    return {"valid": true, "workers": workers, "makespan": makespan,
+            "criticalPathBound": critical, "workBound": workBound, "lowerBound": lower,
+            "gap": makespan - lower, "checkedTasks": _nodes.count,
+            "checkedDependencies": edgeCount, "peakWorkers": peak}
+  }
+
   // Executes the DAG nodes in topological order.
   execute() {
     var order = topologicalSort()
