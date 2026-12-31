@@ -103,7 +103,11 @@ class RetryPolicy {
 
   // Deterministic Linear Congruential Generator (LCG) for reproducible jitter.
   pseudoRandom() {
-    _seed = (1103515245 * _seed + 12345) % 2147483648
+    // Split the 31-bit state so every intermediate integer is exact in a Num.
+    var high = (_seed / 65536).floor
+    var low = _seed % 65536
+    var upper = ((1103515245 * high) % 32768) * 65536
+    _seed = (1103515245 * low + upper + 12345) % 2147483648
     return _seed / 2147483648
   }
 }
