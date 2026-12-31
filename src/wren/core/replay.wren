@@ -10,6 +10,26 @@ class ReplayMode {
   static LIVE { "LIVE" }
 }
 
+// Per-name replay FIFO. A cursor consumes each slot once; clearing the slot
+// releases its reference, and the owner drops the queue when it is drained.
+class HistoricalSignalQueue {
+  construct new() {
+    _items = []
+    _head = 0
+  }
+
+  append(payload) { _items.add(payload) }
+  isEmpty { _head == _items.count }
+
+  take() {
+    if (isEmpty) return null
+    var payload = _items[_head]
+    _items[_head] = null
+    _head = _head + 1
+    return payload
+  }
+}
+
 class ReplayEngine {
   construct new(eventLog) {
     _eventLog = eventLog
@@ -18,7 +38,7 @@ class ReplayEngine {
     _completedActivities = {}
     _inFlightActivities = {}
     _completedTimers = {}
-    _bufferedSignals = []
+    _bufferedSignals = {}
 
     indexHistoricalEvents()
   }
@@ -39,7 +59,11 @@ class ReplayEngine {
         var timerId = event.attributes["timerId"]
         _completedTimers[timerId] = true
       } else if (event.eventType == EventType.SIGNAL_RECEIVED) {
-        _bufferedSignals.add(event.attributes)
+        var name = event.attributes["name"]
+        if (!_bufferedSignals.containsKey(name)) {
+          _bufferedSignals[name] = HistoricalSignalQueue.new()
+        }
+        _bufferedSignals[name].append(event.attributes["payload"])
       }
     }
   }
@@ -76,17 +100,17 @@ class ReplayEngine {
     return _completedTimers.containsKey(timerId)
   }
 
-  // Fetches next buffered signal from historical stream.
+  // Presence is distinct from the value: null is a valid recorded payload.
+  hasHistoricalSignal(signalName) {
+    return _bufferedSignals.containsKey(signalName)
+  }
+
+  // Preserve the original absent-null return convention for direct callers.
   consumeHistoricalSignal(signalName) {
-    var i = 0
-    while (i < _bufferedSignals.count) {
-      var sig = _bufferedSignals[i]
-      if (sig["name"] == signalName) {
-        _bufferedSignals.removeAt(i)
-        return sig["payload"]
-      }
-      i = i + 1
-    }
-    return null
+    if (!hasHistoricalSignal(signalName)) return null
+    var queue = _bufferedSignals[signalName]
+    var payload = queue.take()
+    if (queue.isEmpty) _bufferedSignals.remove(signalName)
+    return payload
   }
 }

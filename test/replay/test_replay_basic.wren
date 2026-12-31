@@ -3,6 +3,7 @@
 import "../test_framework" for TestRunner
 import "../../src/wren/core/workflow" for Workflow
 import "../../src/wren/core/event_log" for EventLog, EventType
+import "../../src/wren/core/replay" for ReplayEngine
 
 class TestOrderWorkflow is Workflow {
   construct new(id) { super(id) }
@@ -47,5 +48,125 @@ TestRunner.describe("Deterministic Workflow Replay", Fn.new {
     TestRunner.assertEqual(true, wf.query("inventory_res")["reserved"])
     TestRunner.assertEqual("AUTH-OK", wf.query("payment_res")["auth"])
     TestRunner.assertEqual(true, wf.query("timer_completed"))
+  })
+})
+
+
+// Deliberately simple reference: scan and remove the earliest matching
+// record from an ordered list. This is independent of the replay index.
+class LiteralHistoricalSignals {
+  construct new(history) {
+    _events = []
+    for (event in history.events) {
+      if (event.eventType == EventType.SIGNAL_RECEIVED) _events.add(event.attributes)
+    }
+    _probes = 0
+  }
+  probes { _probes }
+  consumeHistoricalSignal(name) {
+    var i = 0
+    while (i < _events.count) {
+      _probes = _probes + 1
+      if (_events[i]["name"] == name) {
+        return _events.removeAt(i)["payload"]
+      }
+      i = i + 1
+    }
+    return null
+  }
+}
+
+TestRunner.describe("Historical signal replay", Fn.new {
+  TestRunner.test("recorded null is a delivery rather than a live signal wait", Fn.new {
+    var history = EventLog.new("signal-replay")
+    history.append(EventType.SIGNAL_RECEIVED, 1, {"name": "ready", "payload": null})
+    history.append(EventType.SIGNAL_RECEIVED, 2, {"name": "other", "payload": 0})
+    history.append(EventType.SIGNAL_RECEIVED, 3, {"name": "ready", "payload": false})
+    history.append(EventType.SIGNAL_RECEIVED, 4, {"name": "ready", "payload": ""})
+    var wf = Workflow.new("signal-replay")
+    wf.attachHistory(history)
+    var fiber = Fiber.new(Fn.new {
+      return [wf.waitForSignal("ready"), wf.waitForSignal("other"),
+              wf.waitForSignal("ready"), wf.waitForSignal("ready")]
+    })
+    var result = fiber.call()
+    TestRunner.assertTrue(result is List, "recorded payload must not yield a live wait")
+    TestRunner.assertEqual(4, result.count)
+    TestRunner.assertNull(result[0])
+    TestRunner.assertEqual(0, result[1])
+    TestRunner.assertFalse(result[2])
+    TestRunner.assertEqual("", result[3])
+
+    // Once the historical queue is drained, an actual new signal still
+    // resumes the normal live mailbox path.
+    var pending = Fiber.new(Fn.new { wf.waitForSignal("ready") })
+    var wait = pending.call()
+    TestRunner.assertEqual("SIGNAL_WAIT", wait["type"])
+    wf.receiveSignal("ready", 17)
+    TestRunner.assertEqual(17, pending.call())
+  })
+
+  TestRunner.test("indexed replay workload agrees with an independent literal FIFO", Fn.new {
+    for (shape in [[32, 4], [2048, 64]]) {
+      var count = shape[0]
+      var names = shape[1]
+      var history = EventLog.new("synthetic-signal-workload")
+      for (i in 0...count) {
+        history.append(EventType.SIGNAL_RECEIVED, i, {
+          "name": "s" + (i % names).toString,
+          "payload": (i % 11 == 0) ? null : i
+        })
+      }
+      var queries = []
+      var k = names - 1
+      while (k >= 0) {
+        var i = k
+        while (i < count) {
+          queries.add(["s" + k.toString, (i % 11 == 0) ? null : i])
+          i = i + names
+        }
+        k = k - 1
+      }
+      var before = []
+      var after = []
+      var literalProbes = 0
+      for (trial in 0...3) {
+        var literal = LiteralHistoricalSignals.new(history)
+        var replay = ReplayEngine.new(history)
+        var modes = (trial % 2 == 0) ? [literal, replay] : [replay, literal]
+        for (engine in modes) {
+          var start = System.clock
+          for (query in queries) {
+            TestRunner.assertEqual(query[1], engine.consumeHistoricalSignal(query[0]))
+          }
+          var elapsed = (System.clock - start) * 1000
+          if (engine == literal) {
+            before.add(elapsed)
+            literalProbes = literal.probes
+          } else {
+            after.add(elapsed)
+          }
+          for (i in 0...names) {
+            TestRunner.assertNull(engine.consumeHistoricalSignal("s" + i.toString))
+          }
+          if (engine == replay) {
+            for (i in 0...names) TestRunner.assertFalse(replay.hasHistoricalSignal("s" + i.toString))
+          }
+        }
+      }
+      var median = Fn.new { |samples|
+        var low = samples[0]
+        var high = samples[0]
+        for (value in samples) {
+          if (value < low) low = value
+          if (value > high) high = value
+        }
+        return samples[0] + samples[1] + samples[2] - low - high
+      }
+      System.print("Historical signal FIFO " + count.toString + " records, " +
+        names.toString + " names, literal probes=" + literalProbes.toString +
+        ", paired median ms " + median.call(before).toString +
+        " -> " + median.call(after).toString)
+    }
   })
 })
