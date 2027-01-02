@@ -6,12 +6,18 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: macos-latest
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
     - name: Install dependencies
       run: |
@@ -29,16 +35,31 @@ jobs:
       run: |
         python3 -B tools/package_dag_plan.py --output "$RUNNER_TEMP/keelson-plan.zip" --exercise
 
+    - name: Bind tested source capsule to exact commit
+      run: |
+        set -eu
+        cd "$RUNNER_TEMP"
+        shasum -a 256 keelson-plan.zip > SHA256SUMS
+        git -C "$GITHUB_WORKSPACE" rev-parse HEAD > SOURCE-COMMIT
+        shasum -a 256 -c SHA256SUMS
+
     - name: Preserve exact offline DAG plan source capsule
       uses: actions/upload-artifact@v4
       with:
         name: keelson-offline-dag-plan-source
-        path: ${{ runner.temp }}/keelson-plan.zip
+        path: |
+          ${{ runner.temp }}/keelson-plan.zip
+          ${{ runner.temp }}/SHA256SUMS
+          ${{ runner.temp }}/SOURCE-COMMIT
+        if-no-files-found: error
 
   dashboard-replay:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: node --test test/dashboard-replay.test.cjs
       - run: python3 test/dashboard_browser.py google-chrome
 
@@ -46,8 +67,85 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Exercise Python SDK error handling and workflow helpers
         working-directory: sdk/python
         run: python3 -m unittest discover -s tests
       - name: Check the WAL inspector CLI
         run: python3 test/test_wal_inspector.py
+
+  release-wren-source-preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish the verified Wren offline DAG source preview')
+    needs: [build-and-test, dashboard-replay, python-sdk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: keelson-offline-dag-plan-source
+          path: release-input
+      - name: Validate and publish exact source preview
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          test "$(printf '%s\n' "$HEAD_MESSAGE" | head -n 1)" = 'Publish the verified Wren offline DAG source preview'
+          cd release-input
+          test "$(cat SOURCE-COMMIT)" = "$GITHUB_SHA"
+          test "$(wc -l < SHA256SUMS)" = 1
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          with zipfile.ZipFile("keelson-plan.zip") as archive:
+              manifest = json.loads(archive.read("PLAN_MANIFEST.json"))
+              assert manifest["schema"] == "keelson.offline-plan-source/1"
+              assert manifest["scope"] == "offline-plan-only"
+              assert manifest["source_head"] == os.environ["GITHUB_SHA"]
+              assert len(manifest["files"]) == 12
+              assert archive.namelist() == sorted([*manifest["files"], "PLAN_MANIFEST.json"])
+              for name, row in manifest["files"].items():
+                  data = archive.read(name)
+                  assert len(data) == row["bytes"]
+                  assert hashlib.sha256(data).hexdigest() == row["sha256"]
+          PY
+          tag=v0.1.0-wren-source-preview.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'Release exists; refusing replacement.'
+            exit 1
+          fi
+          count=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq 'length')
+          if [ "$count" = 0 ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.type')" = commit
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          printf 'Verified source commit %s.\n\n' "$GITHUB_SHA" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+          Source preview for Keelson's bounded weighted-DAG planner. The archive
+          contains the native Wren planner and independent schedule verifier,
+          not the distributed workflow engine or a production executable.
+          This release is tested on macOS with Wren C headers and library.
+          Verify the ZIP using `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`),
+          extract to an empty directory, then run
+          `make -f tools/dag_plan/Makefile test-plan-kit` and
+          `bin/keelson plan tools/dag_plan/example.json`.
+          The ZIP includes PLAN_MANIFEST.json binding all 12 source files to
+          the exact tested commit and their SHA-256 digests.
+          EOF
+          gh release create "$tag" --repo "$GH_REPO" --verify-tag --prerelease \
+            --title "Keelson Wren offline DAG source preview" --notes-file release-notes.md \
+            keelson-plan.zip SHA256SUMS SOURCE-COMMIT
+          mkdir -p "$RUNNER_TEMP/release-check"
+          gh release download "$tag" --repo "$GH_REPO" --dir "$RUNNER_TEMP/release-check"
+          cmp SHA256SUMS "$RUNNER_TEMP/release-check/SHA256SUMS"
+          cmp SOURCE-COMMIT "$RUNNER_TEMP/release-check/SOURCE-COMMIT"
+          cmp keelson-plan.zip "$RUNNER_TEMP/release-check/keelson-plan.zip"
+          cd "$RUNNER_TEMP/release-check"
+          sha256sum -c SHA256SUMS
